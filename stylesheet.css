@@ -377,6 +377,10 @@ span.highlight {
   margin-bottom: 8px;
 }
 
+.publication-venue > .paper-citations {
+  margin-left: auto;
+}
+
 .publication-venue-name {
   padding: 3px 8px;
   border: 1px solid #d8e6f3;
@@ -471,7 +475,8 @@ span.highlight {
   min-width: 0;
 }
 
-.project-stars {
+.project-stars,
+.paper-citations {
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -491,7 +496,15 @@ span.highlight {
   font-size: 12px;
 }
 
-.project-stars:hover {
+.paper-citations::before {
+  content: "\201C";
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 16px;
+  line-height: 1;
+}
+
+.project-stars:hover,
+.paper-citations:hover {
   color: #744f1f;
   border-color: #d5c39d;
   text-decoration: none;
