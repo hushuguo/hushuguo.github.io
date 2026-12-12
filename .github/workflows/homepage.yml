@@ -1,0 +1,53 @@
+name: Publish homepage and Scholar citations
+
+on:
+  push:
+    branches: [master]
+  schedule:
+    - cron: '23 2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: personal-homepage-pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/configure-pages@v5
+      - name: Stage the public site
+        run: |
+          mkdir _site
+          cp index.html stylesheet.css robots.txt sitemap.xml google1103932b5dbe828d.html _site/
+          cp -R images _site/
+      - name: Refresh Google Scholar counts
+        if: github.event_name != 'push'
+        env:
+          SERPAPI_API_KEY: ${{ secrets.SERPAPI_API_KEY }}
+        run: python3 scripts/scholar_citations.py _site --refresh
+      - name: Carry the last verified counts into ordinary site releases
+        if: github.event_name == 'push'
+        run: python3 scripts/scholar_citations.py _site
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: _site
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@v4
+        id: deployment
