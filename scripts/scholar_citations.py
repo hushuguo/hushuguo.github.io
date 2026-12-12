@@ -1,4 +1,4 @@
-"""Render only verified Google Scholar citation counts, fetched via SerpApi."""
+"""Render only verified Google Scholar citation counts, fetched via Apify."""
 import argparse
 from datetime import date, datetime, timezone
 import json
@@ -7,7 +7,7 @@ from pathlib import Path
 import re
 from urllib.error import HTTPError
 from urllib.parse import parse_qs, urlencode, urlparse
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 
 AUTHOR = "zjNU6b8AAAAJ"
 PREVIOUS = "https://hushuguo.github.io/scholar-citations.json"
@@ -43,30 +43,49 @@ def previous_snapshot():
 
 
 def exact_counts(response):
-    if response.get("search_metadata", {}).get("status") != "Success":
-        raise ValueError("SerpApi did not confirm success")
-    if response.get("search_parameters", {}).get("author_id") != AUTHOR:
-        raise ValueError("Wrong author profile")
+    if not isinstance(response, list) or len(response) != 1 or response[0].get("authorId") != AUTHOR:
+        raise ValueError("Wrong or missing Scholar author profile")
     counts = {}
-    for row in response.get("articles", []):
-        cited = row.get("cited_by") or {}
-        links = urlparse(cited.get("link", ""))
-        ids = parse_qs(links.query).get("cites", [])
-        if links.scheme != "https" or links.hostname != "scholar.google.com" or len(ids) != 1:
+    for row in response[0].get("publications", []):
+        link = urlparse(row.get("citedByUrl") or "")
+        if link.scheme != "https" or link.hostname != "scholar.google.com":
             continue
-        key = ids[0]
-        if key not in TITLES:
+        keys = set(parse_qs(link.query).get("cites", [""])[0].split(",")) & TITLES.keys()
+        if not keys:
             continue
-        compare = lambda text: " ".join(text.casefold().split())
-        if compare(row.get("title", "")) != compare(TITLES[key]):
+        if len(keys) != 1:
+            raise ValueError("Ambiguous citation clusters")
+        key = keys.pop()
+        normalize = lambda text: " ".join(text.casefold().split())
+        if normalize(row.get("title") or "") != normalize(TITLES[key]):
             raise ValueError("Mismatched publication title")
-        value = cited.get("value")
-        if type(value) is not int or value < 0 or key in counts:
-            raise ValueError("Missing, invalid or duplicated count")
-        counts[key] = value
+        count = row.get("citedBy")
+        if type(count) is not int or count < 0 or key in counts:
+            raise ValueError("Invalid or duplicated count")
+        counts[key] = count
     if set(counts) != set(TITLES):
-        raise ValueError("Not all tracked papers matched; preserve previous counts")
+        raise ValueError("Not all tracked papers matched")
     return counts
+
+
+def fetch_counts(token):
+    actor = "aboo.script~google-scholar-authors-scraper"
+    params = urlencode(dict(timeout=90, maxItems=1, maxTotalChargeUsd="0.05",
+                            forcePermissionLevel="LIMITED_PERMISSIONS"))
+    url = f"https://api.apify.com/v2/actors/{actor}/run-sync-get-dataset-items?{params}"
+    options = {
+        "startUrls": [{"url": f"https://scholar.google.com/citations?user={AUTHOR}&hl=en"}],
+        "maxResults": 1,
+        "maxPublications": 20,
+        "sortPublicationsBy": "citations",
+    }
+    request = Request(url, data=json.dumps(options).encode(), headers={
+        "Authorization": f"Bearer {token}",
+        "Content-Type": "application/json",
+        "Accept": "application/json",
+    })
+    with urlopen(request, timeout=105) as response:
+        return exact_counts(json.load(response))
 
 
 def render(folder, snapshot):
@@ -88,22 +107,24 @@ def main():
     ap.add_argument("--refresh", action="store_true")
     args = ap.parse_args()
     if args.refresh:
-        key = os.environ.get("SERPAPI_API_KEY")
-        if not key:
-            raise SystemExit("Add the SERPAPI_API_KEY repository secret before syncing.")
-        params = urlencode(dict(engine="google_scholar_author", author_id=AUTHOR, hl="en", num=100, api_key=key))
+        token = os.environ.get("APIFY_API_TOKEN", "").strip()
+        if not token:
+            raise SystemExit("Add the APIFY_API_TOKEN repository secret before syncing.")
         try:
-            counts = exact_counts(request_json("https://serpapi.com/search.json?" + params))
+            counts = fetch_counts(token)
         except HTTPError as exc:
-            raise SystemExit(
-                f"Scholar sync skipped: SerpApi returned HTTP {exc.code}. "
-                "Previously published counts remain online."
-            ) from None
+            raise SystemExit(f"Scholar sync skipped: Apify returned HTTP {exc.code}.") from None
         except Exception as exc:
-            # Don't print provider exceptions or request URLs: they may contain the key.
-            msg = str(exc) if isinstance(exc, ValueError) and not isinstance(exc, json.JSONDecodeError) else ""
-            safe = msg if msg in {"SerpApi did not confirm success", "Wrong author profile", "Mismatched publication title", "Missing, invalid or duplicated count", "Not all tracked papers matched; preserve previous counts"} else "provider request failed"
-            raise SystemExit("Scholar sync skipped: " + safe + ". Previously published counts remain online.") from None
+            # Never emit the provider payload, headers or credentials.
+            safe = {
+                "Wrong or missing Scholar author profile", "Ambiguous citation clusters",
+                "Mismatched publication title", "Invalid or duplicated count",
+                "Not all tracked papers matched",
+            }
+            reason = str(exc) if type(exc) is ValueError and str(exc) in safe else "provider request failed"
+            raise SystemExit(f"Scholar sync skipped: {reason}.") from None
+        print("Verified Google Scholar citations: " +
+              ", ".join(f"{title}: {counts[k]}" for k, title in TITLES.items()))
         day = datetime.now(timezone.utc).date().isoformat()
         snapshot = {k: {"count": v, "checked": day} for k, v in counts.items()}
     else:
