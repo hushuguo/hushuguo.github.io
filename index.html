@@ -129,7 +129,7 @@
           <div class="publication-content">
             <div class="publication-venue">
               <span class="publication-venue-name">ACL 2025</span>
-              <a class="paper-citations" href="https://scholar.google.com/scholar?cites=962991953654726092&amp;hl=en" target="_blank" rel="noopener noreferrer" title="Google Scholar citations, checked November 12, 2026">citations (45)</a>
+              <a class="paper-citations" data-openalex-work="W4412886744" href="https://openalex.org/works/W4412886744" target="_blank" rel="noopener noreferrer" title="OpenAlex citation count, checked December 12, 2026">OpenAlex citations (45)</a>
             </div>
             <h3 class="publication-title"><a href="https://arxiv.org/abs/2506.00488" target="_blank" rel="noopener noreferrer">Synergizing LLMs with Global Label Propagation for Multimodal Fake News Detection</a></h3>
             <p class="publication-authors item-meta"><strong>Shuguo Hu</strong>, Jun Hu, Huaiwen Zhang</p>
@@ -137,6 +137,7 @@
             <div class="publication-links">
               <a href="https://arxiv.org/abs/2506.00488" target="_blank" rel="noopener noreferrer">arXiv</a>
               <a href="https://github.com/TSCenter/GLPN-LLM" target="_blank" rel="noopener noreferrer">code</a>
+              <a href="https://scholar.google.com/scholar?cites=962991953654726092&amp;hl=en" target="_blank" rel="noopener noreferrer">Google Scholar</a>
             </div>
           </div>
       </article>
@@ -149,7 +150,7 @@
             <div class="publication-venue">
               <span class="publication-venue-name">EMNLP 2025</span>
               <strong class="publication-distinction">Oral</strong>
-              <a class="paper-citations" href="https://scholar.google.com/scholar?cites=16809083166899758510&amp;hl=en" target="_blank" rel="noopener noreferrer" title="Google Scholar citations, checked November 12, 2026">citations (14)</a>
+              <a class="paper-citations" data-openalex-work="W4416036577" href="https://openalex.org/works/W4416036577" target="_blank" rel="noopener noreferrer" title="OpenAlex citation count, checked December 12, 2026">OpenAlex citations (13)</a>
             </div>
             <h3 class="publication-title"><a href="https://aclanthology.org/2025.emnlp-main.407/" target="_blank" rel="noopener">Cross-domain Rumor Detection via Test-Time Adaptation and Large Language Models</a></h3>
             <p class="publication-authors item-meta">Yuxia Gong, <strong>Shuguo Hu</strong>, Huaiwen Zhang</p>
@@ -157,6 +158,7 @@
             <div class="publication-links">
               <a href="https://aclanthology.org/2025.emnlp-main.407/" target="_blank" rel="noopener">paper</a>
               <a href="https://aclanthology.org/2025.emnlp-main.407.pdf" target="_blank" rel="noopener">PDF</a>
+              <a href="https://scholar.google.com/scholar?cites=16809083166899758510&amp;hl=en" target="_blank" rel="noopener noreferrer">Google Scholar</a>
             </div>
           </div>
       </article>
@@ -313,6 +315,54 @@
       </td>
     </tr>
   </tbody></table>
+
+  <script>
+    (function () {
+      var badges = document.querySelectorAll(".paper-citations[data-openalex-work]");
+
+      function validCount(count) {
+        return Number.isSafeInteger(count) && count >= 0;
+      }
+
+      function render(link, count, checkedAt) {
+        link.textContent = "OpenAlex citations (" + count.toLocaleString("en-US") + ")";
+        link.title = "OpenAlex citation count, checked " +
+          new Date(checkedAt).toLocaleDateString("en-US", {timeZone: "UTC"});
+      }
+
+      badges.forEach(function (link) {
+        var work = link.getAttribute("data-openalex-work");
+        if (!/^W\d+$/.test(work)) return;
+        var key = "openalex-citations:" + work;
+        try {
+          var saved = JSON.parse(localStorage.getItem(key));
+          if (saved && validCount(saved.count) && Number.isFinite(saved.checkedAt)) {
+            render(link, saved.count, saved.checkedAt);
+          }
+        } catch (_) {
+          // The page's last verified snapshot is usable without local storage.
+        }
+
+        var controller = new AbortController();
+        var timeout = setTimeout(function () { controller.abort(); }, 12000);
+        fetch("https://api.openalex.org/works/" + work + "?select=id,cited_by_count", {
+          signal: controller.signal,
+          referrerPolicy: "no-referrer"
+        }).then(function (response) {
+          if (!response.ok) throw new Error("OpenAlex request failed");
+          return response.json();
+        }).then(function (record) {
+          if (!record || record.id !== "https://openalex.org/" + work ||
+              !validCount(record.cited_by_count)) return;
+          var snapshot = {count: record.cited_by_count, checkedAt: Date.now()};
+          render(link, snapshot.count, snapshot.checkedAt);
+          try { localStorage.setItem(key, JSON.stringify(snapshot)); } catch (_) {}
+        }).catch(function () {
+          // Preserve the last verified count if the provider is unavailable.
+        }).finally(function () { clearTimeout(timeout); });
+      });
+    })();
+  </script>
 
   <script type="text/javascript">
     (function () {
