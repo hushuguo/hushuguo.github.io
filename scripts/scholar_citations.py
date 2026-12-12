@@ -94,6 +94,11 @@ def main():
         params = urlencode(dict(engine="google_scholar_author", author_id=AUTHOR, hl="en", num=100, api_key=key))
         try:
             counts = exact_counts(request_json("https://serpapi.com/search.json?" + params))
+        except HTTPError as exc:
+            raise SystemExit(
+                f"Scholar sync skipped: SerpApi returned HTTP {exc.code}. "
+                "Previously published counts remain online."
+            ) from None
         except Exception as exc:
             # Don't print provider exceptions or request URLs: they may contain the key.
             msg = str(exc) if isinstance(exc, ValueError) and not isinstance(exc, json.JSONDecodeError) else ""
